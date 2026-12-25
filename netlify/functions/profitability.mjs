@@ -1,4 +1,4 @@
-import { json, meli, getCostsRecord, fetchOrders, paidOrders, startOfMonth, endOfMonth } from './_shared.mjs';
+import { json, meli, meliItems, getCostsRecord, fetchOrders, paidOrders, startOfMonth, endOfMonth } from './_shared.mjs';
 
 const n=value=>{const parsed=Number(value);return Number.isFinite(parsed)?parsed:0};
 const normalizeSku=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]/g,'').toUpperCase();
@@ -18,15 +18,8 @@ function skuFromItemDetail(detail,row){
 async function fetchItemDetails(orders){
   const ids=[...new Set(orders.flatMap(o=>(o.order_items||[]).map(r=>r?.item?.id).filter(Boolean)))];
   const map=new Map();
-  for(let i=0;i<ids.length;i+=20){
-    const chunk=ids.slice(i,i+20);
-    try{
-      const response=await meli(`/items?ids=${chunk.join(',')}`);
-      for(const entry of (Array.isArray(response)?response:[]))if(entry?.body?.id)map.set(String(entry.body.id),entry.body);
-    }catch{
-      for(const id of chunk){try{const item=await meli(`/items/${encodeURIComponent(id)}`);if(item?.id)map.set(String(item.id),item)}catch{/* keep processing */}}
-    }
-  }
+  const items=await meliItems(ids,{includeAttributes:false}).catch(()=>[]);
+  for(const item of items)map.set(String(item.id),item);
   return map;
 }
 function financialModel(product){

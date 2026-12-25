@@ -1,4 +1,4 @@
-import { json, meli } from './_shared.mjs';
+import { json, meli, meliItems } from './_shared.mjs';
 
 const stop = new Set(['de','del','la','las','el','los','para','con','y','en','por','un','una','mercado','libre','rockos','rocko']);
 const queryFromTitle = title => String(title || '').toLowerCase()
@@ -89,8 +89,7 @@ function parseManualIds(value) {
 }
 async function manualItems(value) {
   const ids=parseManualIds(value); if(!ids.length) return null;
-  const response = await meli(`/items?ids=${ids.join(',')}`);
-  const results = Array.isArray(response) ? response.map(x=>x.body).filter(Boolean) : [];
+  const results = await meliItems(ids,{includeAttributes:false});
   return {results,source:'enlaces_manual'};
 }
 
