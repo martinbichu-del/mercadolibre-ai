@@ -1,9 +1,8 @@
 import {
-  json, meli, getCache, saveCache, getCostsRecord, getSettings,
+  json, meli, meliItems, getCache, saveCache, getCostsRecord, getSettings,
   fetchOrders, paidOrders, startOfMonth, endOfMonth, dateKey
 } from './_shared.mjs';
 
-const chunk = (arr, size) => Array.from({ length: Math.ceil(arr.length / size) }, (_, i) => arr.slice(i * size, i * size + size));
 const num = value => Number(value || 0);
 const pct = (value, previous) => previous ? (value - previous) / previous : null;
 
@@ -80,12 +79,8 @@ export default async (request) => {
     const user = await meli('/users/me');
     const itemSearch = await meli(`/users/${user.id}/items/search?status=active&limit=100`);
     const ids = (itemSearch.results || []).slice(0, 100);
-    const items = [];
-    for (const group of chunk(ids, 20)) {
-      if (!group.length) continue;
-      const result = await meli(`/items?ids=${group.join(',')}`);
-      items.push(...result.map(x => x.body).filter(Boolean));
-    }
+    // Detalle individual con todos los atributos (el multiget /items?ids= fue retirado por Mercado Libre).
+    const items = await meliItems(ids, { includeAttributes: true });
 
     const now = new Date();
     const selectedStart = startOfMonth(selected.year, selected.monthIndex);
@@ -167,22 +162,6 @@ export default async (request) => {
       });
     };
 
-    // Algunas publicaciones antiguas o con variaciones no entregan todos los campos en /items?ids=.
-    // Se consulta el detalle individual sólo para las que no pueden vincularse con el Excel.
-    const needsDetail = item => !extractSkuEntries(item).some(entry => costsBySku.has(normalizeSku(entry.value)));
-    const detailedById = new Map();
-    const idsNeedingDetail = items.filter(needsDetail).map(item => item.id);
-    for (const group of chunk(idsNeedingDetail, 8)) {
-      const details = await Promise.all(group.map(async id => {
-        try {
-          return await meli(`/items/${id}?include_attributes=all`);
-        } catch {
-          return null;
-        }
-      }));
-      details.filter(Boolean).forEach(detail => detailedById.set(detail.id, detail));
-    }
-
     // Último respaldo: algunos pedidos incluyen el seller_sku aunque el endpoint de publicaciones
     // no lo exponga. Se usa sólo para diagnosticar y vincular el mismo item_id.
     const orderSkuEntriesByItem = new Map();
@@ -204,8 +183,7 @@ export default async (request) => {
 
     const salesByItem = new Map(productSales(selectedOrders).map(row => [row.id, row]));
 
-    const listings = items.map(summaryItem => {
-      const item = detailedById.get(summaryItem.id) || summaryItem;
+    const listings = items.map(item => {
       const skuEntries = [...extractSkuEntries(item), ...(orderSkuEntriesByItem.get(item.id) || [])];
       const uniqueEntries = [];
       const seenSku = new Set();
@@ -334,6 +312,7 @@ export default async (request) => {
     return json(data);
   } catch (error) {
     const status = error.message === 'NOT_CONNECTED' ? 401 : 500;
+    if (status === 500) console.error('[dashboard] error:', error.message);
     return json({ error: error.message }, status);
   }
 };

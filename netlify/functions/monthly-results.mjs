@@ -1,5 +1,5 @@
 import {
-  json, meli, fetchOrders, paidOrders, startOfMonth, endOfMonth,
+  json, meli, meliItems, fetchOrders, paidOrders, startOfMonth, endOfMonth,
   getCostsRecord, getPnlExpenses, savePnlExpenses, getCache, saveCache, getSalesImportRecord
 } from './_shared.mjs';
 
@@ -32,22 +32,8 @@ function skuFromDetail(detail, row) {
 async function itemDetailsFor(orders) {
   const ids = [...new Set(orders.flatMap(o => (o.order_items || []).map(r => r?.item?.id).filter(Boolean)))];
   const map = new Map();
-  for (let i = 0; i < ids.length; i += 20) {
-    const group = ids.slice(i, i + 20);
-    try {
-      const payload = await meli(`/items?ids=${group.join(',')}`);
-      for (const entry of Array.isArray(payload) ? payload : []) {
-        if (entry?.body?.id) map.set(String(entry.body.id), entry.body);
-      }
-    } catch {
-      for (const id of group) {
-        try {
-          const item = await meli(`/items/${encodeURIComponent(id)}?include_attributes=all`);
-          if (item?.id) map.set(String(item.id), item);
-        } catch {}
-      }
-    }
-  }
+  const items = await meliItems(ids).catch(() => []);
+  for (const item of items) map.set(String(item.id), item);
   return map;
 }
 

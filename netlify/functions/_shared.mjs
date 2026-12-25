@@ -108,6 +108,30 @@ export async function meli(path, options = {}) {
   return payload;
 }
 
+// Mercado Libre retiró el multiget /items?ids= para esta aplicación (responde 403
+// "ResourceDeprecated"). Las publicaciones se piden una por una con /items/{id},
+// en grupos pequeños para no saturar la API. Las que fallan se omiten; si fallan
+// todas, se propaga el primer error para no devolver datos vacíos en silencio.
+export async function meliItems(ids, { includeAttributes = true, concurrency = 8 } = {}) {
+  const unique = [...new Set((ids || []).filter(Boolean).map(String))];
+  const items = [];
+  let firstError = null;
+  for (let i = 0; i < unique.length; i += concurrency) {
+    const group = unique.slice(i, i + concurrency);
+    const results = await Promise.all(group.map(async id => {
+      try {
+        return await meli(`/items/${encodeURIComponent(id)}${includeAttributes ? '?include_attributes=all' : ''}`);
+      } catch (error) {
+        firstError ||= error;
+        return null;
+      }
+    }));
+    items.push(...results.filter(item => item?.id));
+  }
+  if (unique.length && !items.length && firstError) throw firstError;
+  return items;
+}
+
 export async function fetchOrders({ sellerId, from, to }) {
   const rows = [];
   const limit = 50;
